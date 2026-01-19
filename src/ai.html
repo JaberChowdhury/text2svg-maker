@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Text to SVG Studio</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+    <!-- Opentype.js for Text-to-Path conversion -->
+    <script src="https://cdn.jsdelivr.net/npm/opentype.js@latest/dist/opentype.min.js"></script>
+
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap");
+
+      body {
+        font-family: "Inter", sans-serif;
+        background-color: #0f172a;
+        color: #e2e8f0;
+      }
+
+      /* Custom Scrollbar */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #1e293b;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #475569;
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+      }
+
+      .checkerboard {
+        background-color: #ffffff;
+        background-image:
+          linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+          linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+          linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+          linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+        background-size: 20px 20px;
+        background-position:
+          0 0,
+          0 10px,
+          10px -10px,
+          -10px 0px;
+      }
+
+      input[type="range"] {
+        -webkit-appearance: none;
+        background: transparent;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        height: 16px;
+        width: 16px;
+        border-radius: 50%;
+        background: #3b82f6;
+        cursor: pointer;
+        margin-top: -6px;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        width: 100%;
+        height: 4px;
+        cursor: pointer;
+        background: #334155;
+        border-radius: 2px;
+      }
+
+      /* Loading Spinner */
+      .spinner {
+        border: 2px solid rgba(255, 255, 255, 0.1);
+        border-left-color: #3b82f6;
+        border-radius: 50%;
+        width: 16px;
+        height: 16px;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* Code Block Styling */
+      .code-block {
+        font-family: "Menlo", "Monaco", "Courier New", monospace;
+        font-size: 11px;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body class="h-screen flex flex-col overflow-hidden">
+    <!-- Header -->
+    <header
+      class="h-14 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 shrink-0 z-20"
+    >
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-pen-nib text-blue-500 text-xl"></i>
+        <h1 class="text-lg font-bold tracking-tight">SVG Text Studio</h1>
+        <span
+          class="text-[10px] bg-blue-900 text-blue-200 px-2 py-0.5 rounded ml-2"
+          >v2.1</span
+        >
+      </div>
+      <div class="flex items-center gap-3">
+        <div
+          id="loadingIndicator"
+          class="hidden flex items-center gap-2 text-xs text-slate-400 mr-2"
+        >
+          <div class="spinner"></div>
+          Fetching Font...
+        </div>
+        <button
+          id="resetBtn"
+          class="text-xs font-semibold text-slate-400 hover:text-white transition px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700"
+        >
+          <i class="fa-solid fa-rotate-left mr-1"></i> Reset
+        </button>
+        <button
+          id="downloadBtn"
+          class="text-xs font-semibold text-white px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-500 transition shadow-lg shadow-blue-900/50"
+        >
+          <i class="fa-solid fa-download mr-1"></i> Export SVG
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="flex flex-1 overflow-hidden">
+      <!-- Sidebar Controls -->
+      <aside
+        class="w-80 bg-slate-900 border-r border-slate-800 overflow-y-auto flex flex-col shrink-0 z-10 custom-scrollbar"
+      >
+        <div class="p-4 space-y-6">
+          <!-- Mode Switch -->
+          <div class="bg-slate-800 p-3 rounded border border-slate-700">
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-bold text-white"
+                >Render as Outlines</label
+              >
+              <input
+                type="checkbox"
+                id="pathModeToggle"
+                class="accent-blue-500 w-4 h-4"
+              />
+            </div>
+            <p class="text-[10px] text-slate-400 leading-tight">
+              Convert text to vector paths. Requires downloading font file.
+            </p>
+            <div
+              id="modeError"
+              class="hidden mt-2 p-2 bg-red-900/30 border border-red-800 rounded text-[10px] text-red-300"
+            >
+              <i class="fa-solid fa-triangle-exclamation mr-1"></i> Failed to
+              load font file. Reverted to Text Mode.
+            </div>
+          </div>
+
+          <!-- Content Section -->
+          <div class="control-group">
+            <label
+              class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block"
+              >Content</label
+            >
+            <textarea
+              id="textInput"
+              rows="2"
+              class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-white focus:outline-none focus:border-blue-500 transition mb-3"
+              placeholder="Enter text here..."
+            >
+SVG Studio</textarea
+            >
+
+            <div class="grid grid-cols-1 gap-2">
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1"
+                  >Font Family</label
+                >
+                <select
+                  id="fontFamily"
+                  class="w-full bg-slate-800 border border-slate-700 rounded p-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                >
+                  <!-- Populated by JS -->
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Appearance Section -->
+          <div class="control-group">
+            <label
+              class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block"
+              >Appearance</label
+            >
+
+            <!-- Fill Color -->
+            <div class="flex items-center justify-between mb-3">
+              <label class="text-xs text-slate-300">Fill Color</label>
+              <div class="flex gap-2">
+                <input
+                  type="color"
+                  id="fillColor"
+                  value="#3b82f6"
+                  class="w-8 h-6 bg-transparent border-0 p-0 cursor-pointer"
+                />
+                <input
+                  type="number"
+                  id="fillOpacity"
+                  min="0"
+                  max="1"
+                  step="0.1"
+                  value="1"
+                  class="w-12 bg-slate-800 border border-slate-700 rounded text-center text-xs"
+                />
+              </div>
+            </div>
+
+            <!-- Stroke Color -->
+            <div class="flex items-center justify-between mb-3">
+              <label class="text-xs text-slate-300">Stroke Color</label>
+              <div class="flex gap-2">
+                <input
+                  type="color"
+                  id="strokeColor"
+                  value="#000000"
+                  class="w-8 h-6 bg-transparent border-0 p-0 cursor-pointer"
+                />
+                <input
+                  type="number"
+                  id="strokeWidth"
+                  min="0"
+                  max="20"
+                  step="0.5"
+                  value="0"
+                  class="w-12 bg-slate-800 border border-slate-700 rounded text-center text-xs"
+                  title="Width"
+                />
+              </div>
+            </div>
+
+            <!-- Font Size -->
+            <div class="mb-3">
+              <div class="flex justify-between mb-1">
+                <label class="text-xs text-slate-400">Size</label>
+                <span id="fontSizeVal" class="text-xs text-slate-500"
+                  >80px</span
+                >
+              </div>
+              <input
+                type="range"
+                id="fontSize"
+                min="10"
+                max="200"
+                value="80"
+                class="w-full"
+              />
+            </div>
+
+            <!-- Spacing -->
+            <div class="mb-3">
+              <div class="flex justify-between mb-1">
+                <label class="text-xs text-slate-400">Letter Spacing</label>
+                <span id="letterSpacingVal" class="text-xs text-slate-500"
+                  >0</span
+                >
+              </div>
+              <input
+                type="range"
+                id="letterSpacing"
+                min="-10"
+                max="50"
+                step="1"
+                value="0"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <!-- Transforms Section -->
+          <div class="control-group">
+            <label
+              class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block"
+              >Transforms & FX</label
+            >
+
+            <div class="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1"
+                  >Rotate (°)</label
+                >
+                <input
+                  type="number"
+                  id="rotate"
+                  value="0"
+                  class="w-full bg-slate-800 border border-slate-700 rounded p-1 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1"
+                  >Skew X (°)</label
+                >
+                <input
+                  type="number"
+                  id="skewX"
+                  value="0"
+                  class="w-full bg-slate-800 border border-slate-700 rounded p-1 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <!-- Shadow -->
+            <div class="border-t border-slate-800 pt-3">
+              <div class="flex items-center justify-between mb-2">
+                <label class="text-xs text-slate-300">Drop Shadow</label>
+                <input
+                  type="checkbox"
+                  id="shadowEnabled"
+                  class="accent-blue-500"
+                />
+              </div>
+              <div
+                id="shadowControls"
+                class="opacity-50 pointer-events-none transition-opacity"
+              >
+                <div class="grid grid-cols-2 gap-2 mb-2">
+                  <input
+                    type="range"
+                    id="shadowX"
+                    min="-20"
+                    max="20"
+                    value="5"
+                    class="w-full"
+                    title="Offset X"
+                  />
+                  <input
+                    type="range"
+                    id="shadowY"
+                    min="-20"
+                    max="20"
+                    value="5"
+                    class="w-full"
+                    title="Offset Y"
+                  />
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-[10px] text-slate-400">Blur</label>
+                  <input
+                    type="range"
+                    id="shadowBlur"
+                    min="0"
+                    max="20"
+                    value="5"
+                    class="w-24"
+                  />
+                </div>
+                <div class="flex items-center justify-between mt-2">
+                  <label class="text-[10px] text-slate-400">Color</label>
+                  <input
+                    type="color"
+                    id="shadowColor"
+                    value="#000000"
+                    class="w-full h-4 bg-transparent cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="h-10"></div>
+          <!-- Spacer -->
+        </div>
+      </aside>
+
+      <!-- Preview Area -->
+      <main class="flex-1 flex flex-col bg-slate-950 relative">
+        <!-- Toolbar -->
+        <div
+          class="h-10 border-b border-slate-800 flex items-center justify-between px-4 bg-slate-900/50 backdrop-blur shrink-0"
+        >
+          <div class="flex gap-2 items-center">
+            <span class="text-xs font-semibold text-slate-400"
+              >Preview Canvas</span
+            >
+            <span
+              id="modeBadge"
+              class="text-[10px] bg-slate-800 text-slate-400 px-1.5 rounded border border-slate-700"
+              >Text Mode</span
+            >
+          </div>
+          <div class="flex gap-2">
+            <button
+              id="viewCodeBtn"
+              class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded transition"
+            >
+              <i class="fa-solid fa-code mr-1"></i> View Code
+            </button>
+            <button
+              id="bgToggle"
+              class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded"
+              title="Toggle Checkerboard"
+            >
+              <i class="fa-solid fa-border-none"></i>
+            </button>
+            <button
+              id="addToCompareBtn"
+              class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded shadow-lg shadow-emerald-900/20"
+            >
+              <i class="fa-solid fa-plus mr-1"></i> Compare Variant
+            </button>
+          </div>
+        </div>
+
+        <!-- Canvas Container -->
+        <div
+          id="canvasContainer"
+          class="flex-1 relative flex items-center justify-center p-8 overflow-hidden checkerboard transition-colors duration-300"
+        >
+          <!-- Main SVG -->
+          <svg
+            id="mainSvg"
+            width="100%"
+            height="100%"
+            viewBox="0 0 800 400"
+            xmlns="http://www.w3.org/2000/svg"
+            class="w-full h-full max-w-4xl max-h-[500px] border border-dashed border-slate-400/30 rounded-lg"
+          >
+            <defs>
+              <filter
+                id="mainShadow"
+                x="-50%"
+                y="-50%"
+                width="200%"
+                height="200%"
+              >
+                <feDropShadow
+                  dx="5"
+                  dy="5"
+                  stdDeviation="5"
+                  flood-color="#000000"
+                  flood-opacity="0.5"
+                />
+              </filter>
+            </defs>
+            <g id="transformGroup" style="transition: transform 0.2s ease">
+              <!-- Content will be injected here: either <text> or <path> -->
+              <text
+                x="0"
+                y="0"
+                text-anchor="middle"
+                dominant-baseline="middle"
+                id="svgText"
+                class="select-none"
+              >
+                SVG Studio
+              </text>
+              <path id="svgPath" d="" class="hidden" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- Code Preview (Bottom Drawer) -->
+        <div
+          id="codePanel"
+          class="h-0 bg-slate-900 border-t border-slate-700 transition-all duration-300 flex flex-col overflow-hidden"
+        >
+          <div
+            class="h-8 bg-slate-800 border-b border-slate-700 flex items-center justify-between px-4 shrink-0"
+          >
+            <span
+              class="text-xs font-bold text-slate-300 uppercase tracking-wide"
+              >SVG Source Code</span
+            >
+            <button
+              id="copyCodeBtn"
+              class="text-[10px] text-blue-400 hover:text-blue-300 font-semibold"
+            >
+              <i class="fa-regular fa-copy mr-1"></i> Copy to Clipboard
+            </button>
+          </div>
+          <div class="flex-1 relative">
+            <textarea
+              id="codePreview"
+              readonly
+              class="w-full h-full bg-slate-900 text-slate-300 p-4 code-block resize-none focus:outline-none"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Comparison Panel (Bottom Drawer) -->
+        <div
+          id="comparePanel"
+          class="h-0 bg-slate-900 border-t border-slate-700 transition-all duration-300 flex flex-col"
+        >
+          <div
+            class="h-8 bg-slate-800 border-b border-slate-700 flex items-center justify-between px-4 shrink-0"
+          >
+            <span
+              class="text-xs font-bold text-slate-300 uppercase tracking-wide"
+              >Comparison Deck</span
+            >
+            <button
+              id="clearCompareBtn"
+              class="text-[10px] text-red-400 hover:text-red-300"
+            >
+              Clear All
+            </button>
+          </div>
+          <div
+            id="compareList"
+            class="flex-1 overflow-x-auto p-4 flex gap-4 items-center"
+          >
+            <div
+              id="emptyState"
+              class="w-full text-center text-slate-600 text-sm"
+            >
+              Click "Compare Variant" to snapshot your current design here.
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // --- Configuration ---
+      // Reliable list of fonts
+      const fontList = [
+        { name: "Roboto", id: "roboto" },
+        { name: "Open Sans", id: "open-sans" },
+        { name: "Lato", id: "lato" },
+        { name: "Montserrat", id: "montserrat" },
+        { name: "Oswald", id: "oswald" },
+        { name: "Raleway", id: "raleway" },
+        { name: "Merriweather", id: "merriweather" },
+        { name: "Nunito", id: "nunito" },
+        { name: "Poppins", id: "poppins" },
+        { name: "Playfair Display", id: "playfair-display" },
+        { name: "Bebas Neue", id: "bebas-neue" },
+        { name: "Anton", id: "anton" },
+        { name: "Lobster", id: "lobster" },
+        { name: "Pacifico", id: "pacifico" },
+        { name: "Dancing Script", id: "dancing-script" },
+        { name: "Abril Fatface", id: "abril-fatface" },
+        { name: "Righteous", id: "righteous" },
+        { name: "Comfortaa", id: "comfortaa" },
+        { name: "Fredoka One", id: "fredoka-one" },
+        { name: "Bangers", id: "bangers" },
+        { name: "Creepster", id: "creepster" },
+        { name: "Press Start 2P", id: "press-start-2p" },
+        { name: "Permanent Marker", id: "permanent-marker" },
+        { name: "Audiowide", id: "audiowide" },
+        { name: "Monoton", id: "monoton" },
+      ];
+
+      // Hardcoded Fallback for Roboto in case API fails
+      const FALLBACK_FONT_URL =
+        "https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxK.woff2";
+
+      // --- State ---
+      const state = {
+        fonts: {},
+        currentFontObj: null,
+        isPathMode: false,
+        loading: false,
+        codeViewOpen: false,
+      };
+
+      // --- DOM Elements ---
+      const elements = {
+        textInput: document.getElementById("textInput"),
+        fontFamily: document.getElementById("fontFamily"),
+        fillColor: document.getElementById("fillColor"),
+        fillOpacity: document.getElementById("fillOpacity"),
+        strokeColor: document.getElementById("strokeColor"),
+        strokeWidth: document.getElementById("strokeWidth"),
+        fontSize: document.getElementById("fontSize"),
+        fontSizeVal: document.getElementById("fontSizeVal"),
+        letterSpacing: document.getElementById("letterSpacing"),
+        letterSpacingVal: document.getElementById("letterSpacingVal"),
+        rotate: document.getElementById("rotate"),
+        skewX: document.getElementById("skewX"),
+        shadowEnabled: document.getElementById("shadowEnabled"),
+        shadowX: document.getElementById("shadowX"),
+        shadowY: document.getElementById("shadowY"),
+        shadowBlur: document.getElementById("shadowBlur"),
+        shadowColor: document.getElementById("shadowColor"),
+        shadowControls: document.getElementById("shadowControls"),
+
+        // Canvas
+        svg: document.getElementById("mainSvg"),
+        svgText: document.getElementById("svgText"),
+        svgPath: document.getElementById("svgPath"),
+        transformGroup: document.getElementById("transformGroup"),
+        shadowFilter: document.querySelector("#mainShadow feDropShadow"),
+        canvasContainer: document.getElementById("canvasContainer"),
+
+        // App UI
+        pathModeToggle: document.getElementById("pathModeToggle"),
+        loadingIndicator: document.getElementById("loadingIndicator"),
+        modeError: document.getElementById("modeError"),
+        modeBadge: document.getElementById("modeBadge"),
+        resetBtn: document.getElementById("resetBtn"),
+        downloadBtn: document.getElementById("downloadBtn"),
+        bgToggle: document.getElementById("bgToggle"),
+        addToCompareBtn: document.getElementById("addToCompareBtn"),
+        comparePanel: document.getElementById("comparePanel"),
+        compareList: document.getElementById("compareList"),
+        clearCompareBtn: document.getElementById("clearCompareBtn"),
+        emptyState: document.getElementById("emptyState"),
+
+        // Code View
+        viewCodeBtn: document.getElementById("viewCodeBtn"),
+        codePanel: document.getElementById("codePanel"),
+        codePreview: document.getElementById("codePreview"),
+        copyCodeBtn: document.getElementById("copyCodeBtn"),
+      };
+
+      // --- Initialization ---
+      function init() {
+        elements.fontFamily.innerHTML = fontList
+          .map((font) => `<option value="${font.id}">${font.name}</option>`)
+          .join("");
+
+        loadWebFont(fontList[0].name);
+
+        // Inputs
+        [
+          "textInput",
+          "fontFamily",
+          "fillColor",
+          "fillOpacity",
+          "strokeColor",
+          "strokeWidth",
+          "fontSize",
+          "letterSpacing",
+          "rotate",
+          "skewX",
+        ].forEach((id) => {
+          document.getElementById(id).addEventListener("input", handleUpdate);
+        });
+
+        elements.shadowEnabled.addEventListener("change", handleUpdate);
+        [
+          elements.shadowX,
+          elements.shadowY,
+          elements.shadowBlur,
+          elements.shadowColor,
+        ].forEach((el) => {
+          el.addEventListener("input", handleUpdate);
+        });
+
+        // Buttons
+        elements.pathModeToggle.addEventListener("change", toggleMode);
+        elements.resetBtn.addEventListener("click", resetDefaults);
+        elements.downloadBtn.addEventListener("click", downloadSVG);
+        elements.bgToggle.addEventListener("click", toggleBackground);
+        elements.addToCompareBtn.addEventListener("click", addToCompare);
+        elements.clearCompareBtn.addEventListener("click", clearCompare);
+
+        elements.viewCodeBtn.addEventListener("click", toggleCodeView);
+        elements.copyCodeBtn.addEventListener("click", copyCodeToClipboard);
+
+        handleUpdate();
+      }
+
+      // --- Core Logic ---
+
+      function loadWebFont(fontName) {
+        const linkId = `font-${fontName.replace(/\s+/g, "-").toLowerCase()}`;
+        if (!document.getElementById(linkId)) {
+          const link = document.createElement("link");
+          link.id = linkId;
+          link.rel = "stylesheet";
+          link.href = `https://fonts.googleapis.com/css2?family=${fontName.replace(/\s+/g, "+")}:wght@400;700&display=swap`;
+          document.head.appendChild(link);
+        }
+      }
+
+      async function loadOpentypeFont(fontId) {
+        if (state.fonts[fontId]) return state.fonts[fontId];
+
+        state.loading = true;
+        updateUIState();
+        elements.modeError.classList.add("hidden"); // Clear previous errors
+
+        try {
+          let fontUrl = null;
+
+          // 1. Try fetching from gwfh.mranftl.com API
+          try {
+            const response = await fetch(
+              `https://gwfh.mranftl.com/api/fonts/${fontId}`,
+            );
+            if (!response.ok)
+              throw new Error(`API returned ${response.status}`);
+
+            const data = await response.json();
+            const variant =
+              data.variants.find((v) => v.id === "regular") || data.variants[0];
+            // Prefer TTF for opentype.js compatibility, then WOFF/WOFF2
+            fontUrl = variant.ttf || variant.woff || variant.woff2;
+          } catch (apiError) {
+            console.warn("Font API failed, checking fallback...", apiError);
+            // 2. Fallback for Roboto if API fails
+            if (fontId === "roboto") {
+              fontUrl = FALLBACK_FONT_URL;
+            } else {
+              throw new Error(
+                "Could not find font URL and no fallback available.",
+              );
+            }
+          }
+
+          if (!fontUrl) throw new Error("No valid font URL found");
+
+          // 3. Load with opentype.js
+          return new Promise((resolve, reject) => {
+            opentype.load(fontUrl, (err, font) => {
+              state.loading = false;
+              updateUIState();
+              if (err) {
+                reject(err);
+              } else {
+                state.fonts[fontId] = font;
+                resolve(font);
+              }
+            });
+          });
+        } catch (e) {
+          state.loading = false;
+          updateUIState();
+          console.error("Font Load Error:", e);
+          // Trigger UI error
+          elements.modeError.classList.remove("hidden");
+          // Revert toggle
+          elements.pathModeToggle.checked = false;
+          state.isPathMode = false;
+          // Don't alert, just update UI
+          throw e; // Propagate to caller
+        }
+      }
+
+      async function handleUpdate() {
+        // Update UI Labels
+        elements.fontSizeVal.textContent = `${elements.fontSize.value}px`;
+        elements.letterSpacingVal.textContent = `${elements.letterSpacing.value}px`;
+
+        try {
+          if (state.isPathMode) {
+            await updatePathMode();
+          } else {
+            updateTextMode();
+          }
+        } catch (err) {
+          // If path mode update fails (font load error), switch back to text mode
+          console.error("Update failed, reverting to text mode", err);
+          state.isPathMode = false;
+          elements.pathModeToggle.checked = false;
+          updateTextMode();
+        }
+
+        updateTransforms();
+        updateCodePreview();
+      }
+
+      function updateTextMode() {
+        elements.svgPath.classList.add("hidden");
+        elements.svgText.classList.remove("hidden");
+
+        const fontId = elements.fontFamily.value;
+        const fontName = fontList.find((f) => f.id === fontId).name;
+        loadWebFont(fontName);
+
+        const text = elements.textInput.value || " ";
+
+        elements.svgText.textContent = text;
+        elements.svgText.style.fontFamily = `'${fontName}', sans-serif`;
+        elements.svgText.style.fill = elements.fillColor.value;
+        elements.svgText.style.fillOpacity = elements.fillOpacity.value;
+        elements.svgText.style.stroke = elements.strokeColor.value;
+        elements.svgText.style.strokeWidth = elements.strokeWidth.value;
+        elements.svgText.style.fontSize = `${elements.fontSize.value}px`;
+        elements.svgText.style.letterSpacing = `${elements.letterSpacing.value}px`;
+      }
+
+      async function updatePathMode() {
+        elements.svgText.classList.add("hidden");
+        elements.svgPath.classList.remove("hidden");
+
+        const fontId = elements.fontFamily.value;
+        let font = state.fonts[fontId];
+
+        if (!font) {
+          font = await loadOpentypeFont(fontId);
+        }
+
+        if (!font) return;
+
+        const text = elements.textInput.value || " ";
+        const size = parseInt(elements.fontSize.value);
+        const spacing = parseInt(elements.letterSpacing.value);
+
+        let currentX = 0;
+        const paths = [];
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          const advance = font.getAdvanceWidth(char, size);
+          currentX += advance + spacing;
+        }
+
+        const totalWidth = currentX - spacing;
+        const startX = -totalWidth / 2;
+        const startY = size / 2.5;
+
+        let finalPathData = "";
+        let drawX = startX;
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          const path = font.getPath(char, drawX, startY, size);
+          finalPathData += path.toPathData(2) + " ";
+          drawX += font.getAdvanceWidth(char, size) + spacing;
+        }
+
+        elements.svgPath.setAttribute("d", finalPathData);
+        elements.svgPath.style.fill = elements.fillColor.value;
+        elements.svgPath.style.fillOpacity = elements.fillOpacity.value;
+        elements.svgPath.style.stroke = elements.strokeColor.value;
+        elements.svgPath.style.strokeWidth = elements.strokeWidth.value;
+      }
+
+      function updateTransforms() {
+        const rot = elements.rotate.value;
+        const skew = elements.skewX.value;
+
+        elements.transformGroup.setAttribute(
+          "transform",
+          `translate(400, 200) rotate(${rot}) skewX(${skew})`,
+        );
+
+        const target = state.isPathMode ? elements.svgPath : elements.svgText;
+
+        if (elements.shadowEnabled.checked) {
+          elements.shadowControls.classList.remove(
+            "opacity-50",
+            "pointer-events-none",
+          );
+          target.style.filter = "url(#mainShadow)";
+
+          elements.shadowFilter.setAttribute("dx", elements.shadowX.value);
+          elements.shadowFilter.setAttribute("dy", elements.shadowY.value);
+          elements.shadowFilter.setAttribute(
+            "stdDeviation",
+            elements.shadowBlur.value,
+          );
+          elements.shadowFilter.setAttribute(
+            "flood-color",
+            elements.shadowColor.value,
+          );
+        } else {
+          elements.shadowControls.classList.add(
+            "opacity-50",
+            "pointer-events-none",
+          );
+          target.style.filter = "none";
+        }
+      }
+
+      // --- Code Preview Feature ---
+      function toggleCodeView() {
+        state.codeViewOpen = !state.codeViewOpen;
+
+        // Close compare panel if open to avoid overlap mess
+        if (state.codeViewOpen) {
+          elements.comparePanel.classList.add("h-0");
+          elements.comparePanel.classList.remove("h-48");
+        }
+
+        if (state.codeViewOpen) {
+          elements.codePanel.classList.remove("h-0");
+          elements.codePanel.classList.add("h-48");
+          elements.viewCodeBtn.classList.add("bg-slate-700", "text-white");
+          updateCodePreview();
+        } else {
+          elements.codePanel.classList.add("h-0");
+          elements.codePanel.classList.remove("h-48");
+          elements.viewCodeBtn.classList.remove("bg-slate-700", "text-white");
+        }
+      }
+
+      function updateCodePreview() {
+        if (!state.codeViewOpen) return;
+        const svgData = new XMLSerializer().serializeToString(elements.svg);
+        // Prettify simple
+        const formatted = svgData.replace(/></g, ">\n<");
+        elements.codePreview.value = formatted;
+      }
+
+      function copyCodeToClipboard() {
+        elements.codePreview.select();
+        document.execCommand("copy");
+        const originalText = elements.copyCodeBtn.innerHTML;
+        elements.copyCodeBtn.innerHTML =
+          '<i class="fa-solid fa-check mr-1"></i> Copied!';
+        setTimeout(() => (elements.copyCodeBtn.innerHTML = originalText), 2000);
+      }
+
+      // --- Event Handlers & Helpers ---
+
+      async function toggleMode(e) {
+        state.isPathMode = e.target.checked;
+        updateUIState();
+        await handleUpdate();
+      }
+
+      function updateUIState() {
+        elements.loadingIndicator.classList.toggle("hidden", !state.loading);
+
+        if (state.isPathMode) {
+          elements.modeBadge.textContent = "Path Mode";
+          elements.modeBadge.classList.replace("bg-slate-800", "bg-blue-900");
+          elements.modeBadge.classList.replace(
+            "text-slate-400",
+            "text-blue-200",
+          );
+        } else {
+          elements.modeBadge.textContent = "Text Mode";
+          elements.modeBadge.classList.replace("bg-blue-900", "bg-slate-800");
+          elements.modeBadge.classList.replace(
+            "text-blue-200",
+            "text-slate-400",
+          );
+        }
+      }
+
+      function resetDefaults() {
+        elements.textInput.value = "SVG Studio";
+        elements.fontFamily.value = fontList[0].id;
+        elements.fontSize.value = "80";
+        elements.letterSpacing.value = "0";
+        elements.rotate.value = "0";
+        elements.skewX.value = "0";
+        elements.fillColor.value = "#3b82f6";
+        elements.strokeWidth.value = "0";
+        elements.shadowEnabled.checked = false;
+
+        handleUpdate();
+      }
+
+      function toggleBackground() {
+        elements.canvasContainer.classList.toggle("checkerboard");
+        if (!elements.canvasContainer.classList.contains("checkerboard")) {
+          elements.canvasContainer.style.backgroundColor = "#1e293b";
+        } else {
+          elements.canvasContainer.style.backgroundColor = "";
+        }
+      }
+
+      function downloadSVG() {
+        const svgData = new XMLSerializer().serializeToString(elements.svg);
+        const blob = new Blob([svgData], {
+          type: "image/svg+xml;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `svg-studio-${state.isPathMode ? "path" : "text"}-${Date.now()}.svg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+
+      function addToCompare() {
+        // Close code panel if open
+        if (state.codeViewOpen) toggleCodeView();
+
+        elements.comparePanel.classList.remove("h-0");
+        elements.comparePanel.classList.add("h-48");
+        elements.emptyState.style.display = "none";
+
+        // Clone
+        const clone = elements.svg.cloneNode(true);
+        clone.removeAttribute("id");
+        clone.style.width = "100%";
+        clone.style.height = "100%";
+
+        // Fix IDs in clone
+        const uniqueId = `shadow-${Date.now()}`;
+        const filter = clone.querySelector("filter");
+        const path = clone.querySelector("path");
+        const text = clone.querySelector("text");
+
+        if (filter) {
+          filter.id = uniqueId;
+          const target = state.isPathMode ? path : text;
+          if (target && target.style.filter !== "none") {
+            target.style.filter = `url(#${uniqueId})`;
+          }
+        }
+
+        const wrapper = document.createElement("div");
+        wrapper.className =
+          "min-w-[250px] h-32 bg-slate-800 rounded border border-slate-700 relative group shrink-0 flex items-center justify-center p-2 checkerboard";
+
+        const badge = document.createElement("span");
+        badge.className =
+          "absolute bottom-2 left-2 text-[8px] px-1 bg-slate-900 text-white rounded opacity-50";
+        badge.textContent = state.isPathMode ? "PATH" : "TEXT";
+
+        const delBtn = document.createElement("button");
+        delBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
+        delBtn.className =
+          "absolute top-1 right-1 bg-red-500 text-white w-5 h-5 rounded-full text-[10px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-md";
+        delBtn.onclick = () => {
+          wrapper.remove();
+          if (elements.compareList.children.length <= 1)
+            elements.emptyState.style.display = "block";
+        };
+
+        wrapper.appendChild(clone);
+        wrapper.appendChild(badge);
+        wrapper.appendChild(delBtn);
+        elements.compareList.appendChild(wrapper);
+        elements.compareList.scrollLeft = elements.compareList.scrollWidth;
+      }
+
+      function clearCompare() {
+        Array.from(elements.compareList.children).forEach((child) => {
+          if (child.id !== "emptyState") child.remove();
+        });
+        elements.emptyState.style.display = "block";
+        elements.comparePanel.classList.add("h-0");
+        elements.comparePanel.classList.remove("h-48");
+      }
+
+      // Run
+      init();
+    </script>
+  </body>
+</html>
